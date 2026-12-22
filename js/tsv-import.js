@@ -118,6 +118,11 @@
         const date = cell(cells, "date").trim();
         const groupKey = `${formName}\u0000${date}`;
         groups.set(groupKey, (groups.get(groupKey) || 0) + 1);
+        // Kept questions (correct and known) are for the revision book only, even when they carry a note.
+        if (/^(?:k|keep|kept)$/i.test(cell(cells, "errorCode").trim())) {
+          skipped.push({ row: rowNumber, message: "Kept for the revision book only; not logged." });
+          return;
+        }
         const code = parseErrorCode(cell(cells, "errorCode"));
         const pattern = parsePattern(cell(cells, "pattern"));
         const speed = parseSpeedFlags(cell(cells, "speedFlags"));

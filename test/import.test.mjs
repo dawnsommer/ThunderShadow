@@ -91,6 +91,20 @@ test("parser reports problem rows, duplicates, unknown values and multiple forms
   assert.equal(parser.parse("").ok, false);
 });
 
+test("parser skips kept rows (K/Keep/Kept) without flagging them, even with a note", () => {
+  const { parser } = createApp();
+  const head = "Form\tDate\tEntry_Number\tError_Code\tRule_Pattern\tSpeed_Flags\tReasoning_Note\tExam_Item\n";
+  const kept = "F\t2026-01-02\t2\tK\t\t\tkept note\t1.02\nF\t2026-01-02\t3\t keep \t\t\t\t1.03\nF\t2026-01-02\t4\tKEPT\tP5\tS1\tnote\t1.04\n";
+  const result = parser.parse(head + "F\t2026-01-02\t1\t2\t\t\tnote\t1.01\n" + kept);
+  assert.equal(result.ok, true);
+  assert.deepEqual(plain(result.entries.map((entry) => entry.entryNumber)), [1]);
+  assert.deepEqual(plain(result.problems), []);
+  assert.deepEqual(plain(result.skipped), [3, 4, 5].map((row) => ({ row, message: "Kept for the revision book only; not logged." })));
+  const onlyKept = parser.parse(head + kept);
+  assert.equal(onlyKept.ok, false);
+  assert.match(onlyKept.error, /No row in this file/);
+});
+
 test("formToTsv export re-imports to an identical form", async () => {
   const app = createApp();
   const original = await seedForm(app);

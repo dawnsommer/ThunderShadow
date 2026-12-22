@@ -6,7 +6,7 @@ Short working log for the TSV-import feature. Project-wide facts live in `AGENTS
 - Hosting: GitHub Pages serves the repo root from `main` (no workflow, no build). Live: `https://dawnsommer.github.io/ThunderShadow/`. Pushing `main` deploys.
 - Data: browser-only. IndexedDB `ThunderShadowBrowserDB` (`forms` embeds `entries`; `rules`, `settings`, `backups`, `meta`), localStorage emergency fallback, optional Google Drive sync. No data in the repo, so the importer writes through the in-page API (`js/browser-api.js`).
 
-## What exists (release 22.0.7, build 50)
+## What exists (release 22.0.8, build 51)
 
 - `js/tsv-import.js`: parser (inverse of `formToTsv`).
 - `js/browser-api.js`: `POST /api/import/form-tsv/preview`, `/commit` (modes `new`/`merge`/`replace`, safety snapshot first), `/undo`.

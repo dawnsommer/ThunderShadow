@@ -1,4 +1,4 @@
-@import url("styles.css?v=50") layer(legacy);
+@import url("styles.css?v=51") layer(legacy);
 
 /* ThunderShadow redesign layer.
    The previous stylesheet loads inside the `legacy` cascade layer, so every
