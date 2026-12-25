@@ -1,4 +1,4 @@
-@import url("styles.css?v=51") layer(legacy);
+@import url("styles.css?v=52") layer(legacy);
 
 /* ThunderShadow redesign layer.
    The previous stylesheet loads inside the `legacy` cascade layer, so every
@@ -1121,6 +1121,15 @@ html[data-theme="light"] { --an-wrong: #cf3346; --an-unstable: #2a6fd0; --an-sco
 .tsv-import #tsvImportCommitBtn { min-width: 132px; }
 .tsv-import #tsvImportCommitBtn.is-replace { color: #fff; background: var(--danger); }
 
+.tsv-bulk__list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tsv-bulk__row { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-field); cursor: pointer; }
+.tsv-bulk__row input { flex: 0 0 auto; width: 17px; height: 17px; accent-color: var(--accent); }
+.tsv-bulk__text { display: grid; flex: 1 1 auto; min-width: 0; }
+.tsv-bulk__text small { color: var(--muted); font-size: 12px; }
+.tsv-bulk__row em { max-width: 22ch; color: var(--accent); font-size: 12px; font-style: normal; text-align: right; }
+.tsv-bulk__row em.is-known { color: var(--muted); }
+.tsv-bulk__empty { padding: 0 12px; color: var(--muted); font-size: 12px; }
+.tsv-import [hidden] { display: none !important; }
 .tsv-drop { display: grid; justify-items: center; gap: 6px; padding: 30px 18px; border: 1.5px dashed var(--line-strong); border-radius: 14px; color: var(--muted); background: var(--surface-field); text-align: center; cursor: pointer; transition: border-color .12s var(--ease), background-color .12s var(--ease); }
 .tsv-drop:hover, .tsv-drop:focus-visible, .tsv-import.is-dragging .tsv-drop { border-color: var(--accent); background: var(--accent-soft); outline: none; }
 .tsv-drop strong { color: var(--text); font-size: 15px; }

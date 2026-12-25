@@ -1124,13 +1124,14 @@
   const tsvImportPreviews = new Map();
   const tsvImportUndo = new Map();
   const IMPORT_FIELDS = ["errorCode", "pattern", "speedFlags", "reasoningNote", "noteKind", "examItem"];
-  const sameFormName = (a, b) => String(a || "").trim().replace(/\s+/g, " ").toLowerCase() === String(b || "").trim().replace(/\s+/g, " ").toLowerCase();
   const importFieldsEqual = (a, b) => IMPORT_FIELDS.every((field) => field === "speedFlags" ? [...(a.speedFlags || [])].sort().join("|") === [...(b.speedFlags || [])].sort().join("|") : String(a[field] || "") === String(b[field] || ""));
   function pruneImportMaps() { const now = Date.now(); for (const map of [tsvImportPreviews, tsvImportUndo]) for (const [key, value] of map) if (value.expiresAt < now) map.delete(key); }
   function inferExamType(name) { return /\bCMS(?=\b|\d)|clinical\s+mastery/i.test(name || "") ? "CMS" : /\bNBME(?=\b|\d)/i.test(name || "") ? "NBME" : ""; }
+  // "C-IM-03", "CMS IM 3" and "N-06"/"NBME 6" name the same form.
+  const canonicalFormName = (name) => String(name || "").trim().toLowerCase().replace(/^c-/, "cms ").replace(/^n-(?=\d)/, "nbme ").replace(/[-_\s]+/g, " ").replace(/\b0+(?=\d)/g, "");
   function importMatches(parsed, forms) {
     const byId = parsed.form.formId ? forms.find((form) => form.id === parsed.form.formId) : null;
-    const byName = forms.filter((form) => form !== byId && parsed.form.name && sameFormName(form.name, parsed.form.name) && form.date === parsed.form.date);
+    const byName = forms.filter((form) => form !== byId && parsed.form.name && canonicalFormName(form.name) === canonicalFormName(parsed.form.name) && form.date === parsed.form.date);
     return [...(byId ? [{ form: byId, matchedBy: "id" }] : []), ...byName.map((form) => ({ form, matchedBy: "name-date" }))].map(({ form, matchedBy }) => {
       const active = form.entries.filter(isLogged);
       return { id: form.id, name: form.name, date: form.date, examType: form.examType, entryCount: active.length, matchedBy, plan: { merge: planImport("merge", form, parsed.entries).summary, replace: planImport("replace", form, parsed.entries).summary } };
@@ -1197,13 +1198,27 @@
     if (!preview) throw new Error("This import preview expired. Choose the file again.");
     const mode = ["new", "merge", "replace"].includes(body.mode) ? body.mode : "new";
     const { parsed } = preview;
-    const timestamp = nowISO();
     let target = null;
     if (mode !== "new") {
       target = await get(STORES.forms, String(body.targetFormId || ""));
       if (!target) throw new Error("The form to merge into no longer exists.");
     }
     const safety = emergencyStorage ? null : await createSnapshot("safety-before-tsv-import");
+    const { record, saved, summary } = await writeImport(parsed, mode, target, body);
+    const undoToken = rememberUndo([record]);
+    tsvImportPreviews.delete(body.token);
+    return { form: normalizeForm(await get(STORES.forms, saved.id)), mode, summary, cardsCreated: record.createdRuleIds.length, undoToken, safetyBackup: safety?.filename || null };
+  }
+  // Only the latest import of a form can be undone; an older record would overwrite this one's changes.
+  function rememberUndo(records) {
+    const ids = new Set(records.map((record) => record.formId));
+    for (const [key, value] of tsvImportUndo) if (value.records.some((record) => ids.has(record.formId))) tsvImportUndo.delete(key);
+    const undoToken = uuid();
+    tsvImportUndo.set(undoToken, { records, expiresAt: Date.now() + 60 * 60_000 });
+    return undoToken;
+  }
+  async function writeImport(parsed, mode, target, body) {
+    const timestamp = nowISO();
     const rulesBefore = new Map((await getAll(STORES.rules)).map((rule) => [rule.id, deepClone(rule)]));
     let saved;
     let summary;
@@ -1234,17 +1249,81 @@
     const rulesAfter = await getAll(STORES.rules);
     const createdRuleIds = rulesAfter.filter((rule) => !rulesBefore.has(rule.id)).map((rule) => rule.id);
     const changedRules = rulesAfter.filter((rule) => rulesBefore.has(rule.id) && JSON.stringify(rulesBefore.get(rule.id)) !== JSON.stringify(rule)).map((rule) => rulesBefore.get(rule.id));
-    // Only the latest import of a form can be undone; an older record would overwrite this one's changes.
-    for (const [key, value] of tsvImportUndo) if (value.formId === saved.id) tsvImportUndo.delete(key);
-    const undoToken = uuid();
-    tsvImportUndo.set(undoToken, { mode, formId: saved.id, formBefore: target ? deepClone(target) : null, addedNumbers, createdRuleIds, changedRules, expiresAt: Date.now() + 60 * 60_000 });
+    return { saved, summary, record: { mode, formId: saved.id, formBefore: target ? deepClone(target) : null, addedNumbers, createdRuleIds, changedRules } };
+  }
+
+  // Combined file: several forms in one import, one safety snapshot, one Undo.
+  async function previewBulkTsvImport(body) {
+    const parser = window.ThunderShadowTsvImport;
+    if (!parser?.parseAll) throw new Error("The TSV importer did not load. Reload the app and try again.");
+    const all = parser.parseAll(String(body.text || ""), { filename: body.filename || "" });
+    if (!all.ok) return { ok: false, error: all.error };
+    if (!all.multi) return previewTsvImport(body);
+    pruneImportMaps();
+    const token = uuid();
+    tsvImportPreviews.set(token, { bulk: all.forms, expiresAt: Date.now() + 30 * 60_000 });
+    const existing = await allForms();
+    const forms = all.forms.map((parsed, index) => {
+      const match = importMatches(parsed, existing)[0] || null;
+      return {
+        index, name: parsed.form.name, date: parsed.form.date, examType: parsed.meta.examType || inferExamType(parsed.form.name),
+        totalQuestions: parsed.meta.totalQuestions, entryCount: parsed.entries.length,
+        noteCount: parsed.entries.filter((entry) => entry.reasoningNote.trim()).length,
+        problems: parsed.problems, skippedCount: parsed.skipped.length, match
+      };
+    });
+    return { ok: true, bulk: true, token, filename: body.filename || "", forms, empty: all.empty, snapshots: !emergencyStorage };
+  }
+  async function commitBulkTsvImport(body) {
+    pruneImportMaps();
+    const preview = tsvImportPreviews.get(body.token);
+    if (!preview?.bulk) throw new Error("This import preview expired. Choose the file again.");
+    const actions = new Map((body.selections || []).map((item) => [Number(item.index), item.action]));
+    const existing = await allForms();
+    // Check every choice before the first write.
+    const jobs = [];
+    preview.bulk.forEach((parsed, index) => {
+      const action = actions.get(index);
+      if (action !== "new" && action !== "merge") return;
+      const match = importMatches(parsed, existing)[0];
+      if (action === "new" && match) throw new Error(`${parsed.form.name} is already in ThunderShadow. Choose Merge or leave it out.`);
+      if (action === "merge" && !match) throw new Error(`${parsed.form.name} no longer exists to merge into. Choose the file again.`);
+      if (!parsed.form.date) throw new Error(`${parsed.form.name} has no YYYY-MM-DD date.`);
+      jobs.push({ parsed, mode: action, targetId: match?.id });
+    });
+    if (!jobs.length) throw new Error("Tick at least one form to import.");
+    const safety = emergencyStorage ? null : await createSnapshot("safety-before-tsv-import");
+    const records = [], results = [];
+    try {
+      for (const { parsed, mode, targetId } of jobs) {
+        const target = mode === "merge" ? await get(STORES.forms, targetId) : null;
+        const { record, saved, summary } = await writeImport(parsed, mode, target, {
+          examType: parsed.meta.examType || inferExamType(parsed.form.name), originalFormLength: parsed.meta.totalQuestions >= parsed.entries.length ? parsed.meta.totalQuestions : null
+        });
+        records.push(record);
+        results.push({ formId: saved.id, name: saved.name, mode, summary });
+      }
+    } catch (error) {
+      if (records.length) await revertImports(records);
+      throw new Error(`Nothing was imported: ${error.message}`);
+    }
+    const undoToken = rememberUndo(records);
     tsvImportPreviews.delete(body.token);
-    return { form: normalizeForm(await get(STORES.forms, saved.id)), mode, summary, cardsCreated: createdRuleIds.length, undoToken, safetyBackup: safety?.filename || null };
+    return { results, cardsCreated: records.reduce((n, record) => n + record.createdRuleIds.length, 0), undoToken, safetyBackup: safety?.filename || null };
+  }
+  async function revertImports(records) {
+    let last;
+    for (const record of [...records].reverse()) last = await revertImport(record);
+    return last;
   }
   async function undoTsvImport(body) {
-    const record = tsvImportUndo.get(body.undoToken);
-    if (!record) throw new Error("This import can no longer be undone here. Restore the “safety-before-tsv-import” snapshot in Settings → Data & backups instead.");
+    const undo = tsvImportUndo.get(body.undoToken);
+    if (!undo) throw new Error("This import can no longer be undone here. Restore the “safety-before-tsv-import” snapshot in Settings → Data & backups instead.");
     tsvImportUndo.delete(body.undoToken);
+    const last = await revertImports(undo.records);
+    return { ...last, forms: undo.records.length };
+  }
+  async function revertImport(record) {
     const timestamp = nowISO();
     for (const id of record.createdRuleIds) {
       if (await get(STORES.rules, id)) { await del(STORES.rules, id); await markDeleted("rule", id, timestamp); notifyMutation("rule.deleted", { ruleId: id }); }
@@ -1337,6 +1416,8 @@
       if (m && method === "GET") { const form = await get(STORES.forms, m[0]); if (!form) return errorResponse(new Error("Form not found."), 404, "NOT_FOUND"); return textResponse(formToTsv((await formsForExport([normalizeForm(form, form)]))[0]), "text/tab-separated-values; charset=utf-8", `${safeFilename(form.name)}_ThunderShadow_Log.tsv`); }
 
       if (pathname.endsWith("/api/import/form-tsv/preview") && method === "POST") return jsonResponse(await previewTsvImport(await parseBody(options)));
+      if (pathname.endsWith("/api/import/bulk-tsv/preview") && method === "POST") return jsonResponse(await previewBulkTsvImport(await parseBody(options)));
+      if (pathname.endsWith("/api/import/bulk-tsv/commit") && method === "POST") return jsonResponse(await commitBulkTsvImport(await parseBody(options)), 201);
       if (pathname.endsWith("/api/import/form-tsv/commit") && method === "POST") return jsonResponse(await commitTsvImport(await parseBody(options)), 201);
       if (pathname.endsWith("/api/import/form-tsv/undo") && method === "POST") return jsonResponse(await undoTsvImport(await parseBody(options)));
       if (pathname.endsWith("/api/backup") && method === "GET") return jsonResponse(await exportPackage());

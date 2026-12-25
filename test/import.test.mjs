@@ -195,3 +195,28 @@ test("merge matches by exam item, replace soft-deletes, and undo restores forms 
   await assert.rejects(app.call("import/form-tsv/undo", { method: "POST", body: { undoToken: created.undoToken } }), /no longer be undone/);
   assert.ok(app.events.includes("form.imported") && app.events.includes("form.deleted"), "imports and undo mark cloud-dirty state");
 });
+
+test("combined file imports several forms, skips known ones under either name, and undoes as one", async () => {
+  const app = createApp();
+  await app.call("forms", { method: "POST", body: { id: "have", name: "CMS IM 3", date: "2026-01-03" } });
+  const tsv = "Form\tDate\tEntry_Number\tError_Code\tReasoning_Note\tExam_Item\tExam_Type\tTotal_Questions\n"
+    + "C-IM-03\t2026-01-03\t1\t2\told\t1.01\tCMS\t50\n"
+    + "CMS EM 2\t2026-01-04\t1\t3\trule one\t1.01\tCMS\t50\n"
+    + "NBME 8\t2026-01-05\t1\t4\trule two\t1.01\tNBME\t200\n";
+  const preview = await app.call("import/bulk-tsv/preview", { method: "POST", body: { text: tsv } });
+  assert.equal(preview.bulk, true);
+  assert.deepEqual(plain(preview.forms.map((form) => [form.name, Boolean(form.match)])), [["C-IM-03", true], ["CMS EM 2", false], ["NBME 8", false]]);
+  await assert.rejects(app.call("import/bulk-tsv/commit", { method: "POST", body: { token: preview.token, selections: [{ index: 0, action: "new" }] } }), /already in ThunderShadow/);
+  const result = await app.call("import/bulk-tsv/commit", { method: "POST", body: { token: preview.token, selections: [{ index: 1, action: "new" }, { index: 2, action: "new" }] } });
+  assert.equal(result.results.length, 2);
+  assert.equal(result.cardsCreated, 2);
+  const forms = await app.call("forms");
+  const list = forms.forms || forms;
+  assert.equal(list.length, 3);
+  assert.equal(list.find((form) => form.name === "NBME 8").originalFormLength, 200);
+  await app.call("import/form-tsv/undo", { method: "POST", body: { undoToken: result.undoToken } });
+  const after = await app.call("forms");
+  assert.equal((after.forms || after).length, 1);
+  const rules = await app.call("rules?status=all");
+  assert.equal((rules.rules || rules).length, 0);
+});

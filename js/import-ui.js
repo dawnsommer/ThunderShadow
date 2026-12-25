@@ -34,17 +34,61 @@
     if (!file) return;
     if (!dialog.open) open();
     setError("");
-    if (file.size > MAX_BYTES) { setStage("pick"); setError("That file is larger than 5 MB — it is not a single form log."); return; }
+    if (file.size > MAX_BYTES) { setStage("pick"); setError("That file is larger than 5 MB — it is not a form log."); return; }
     try {
       const text = await file.text();
-      const result = await api("/api/import/form-tsv/preview", { text, filename: file.name });
+      const result = await api("/api/import/bulk-tsv/preview", { text, filename: file.name });
       if (!result.ok) { setStage("pick"); setError(result.error); return; }
       preview = result;
-      mode = result.matches.length ? "merge" : "new";
-      render();
+      $("tsvImportBulk").hidden = !result.bulk;
+      for (const id of SINGLE_PARTS) $(id).hidden = Boolean(result.bulk);
+      if (result.bulk) renderBulk();
+      else { mode = result.matches.length ? "merge" : "new"; render(); }
       setStage("preview");
       commitBtn.focus();
     } catch (error) { setStage("pick"); setError(error.message); }
+  }
+
+  const SINGLE_PARTS = ["tsvImportStats", "tsvImportMix", "tsvImportMatch", "tsvImportMeta", "tsvImportProblems", "tsvImportTable"];
+
+  function renderBulk() {
+    const forms = preview.forms;
+    const known = forms.filter((form) => form.match).length;
+    $("tsvImportTitle").textContent = `${forms.length} forms in this file`;
+    $("tsvImportFileName").textContent = `${preview.filename || "Combined log"}${known ? ` · ${known} already in ThunderShadow` : ""}`;
+    $("tsvImportBulkList").innerHTML = forms.map((form) => {
+      const detail = [form.date || "no date", plural(form.entryCount, "entry", "entries"), plural(form.noteCount, "note"), form.totalQuestions && `${form.totalQuestions} questions`, form.problems.length && plural(form.problems.length, "problem")].filter(Boolean).join(" · ");
+      const s = form.match?.plan.merge;
+      const status = form.match ? `Already in ThunderShadow — tick to merge (${s.added} new, ${s.updated} updated)` : "New";
+      return `<li><label class="tsv-bulk__row"><input type="checkbox" data-index="${form.index}" data-action="${form.match ? "merge" : "new"}"${form.match || !form.date ? "" : " checked"}${form.date ? "" : " disabled"}><span class="tsv-bulk__text"><strong>${escapeHTML(form.name)}</strong><small>${escapeHTML(detail)}</small></span><em class="${form.match ? "is-known" : ""}">${status}</em></label></li>`;
+    }).join("") + preview.empty.map((item) => `<li class="tsv-bulk__empty">${escapeHTML(item.name)} — nothing to import</li>`).join("");
+    $("tsvImportSafety").textContent = preview.snapshots
+      ? "One browser snapshot is saved first, and one Undo reverses the whole import. Notes become review cards automatically."
+      : "Browser snapshots are unavailable in emergency storage mode — you can still undo right after importing.";
+    updateBulkLabel();
+  }
+  const bulkSelections = () => [...document.querySelectorAll("#tsvImportBulkList input:checked")].map((box) => ({ index: Number(box.dataset.index), action: box.dataset.action }));
+  function updateBulkLabel() {
+    const n = bulkSelections().length;
+    commitBtn.textContent = `Import ${plural(n, "form")}`;
+    commitBtn.classList.remove("is-replace");
+    commitBtn.disabled = !n;
+  }
+  async function commitBulk() {
+    const selections = bulkSelections();
+    if (!selections.length) return;
+    busy = true; commitBtn.disabled = true; commitBtn.textContent = "Importing…"; setError("");
+    let failed = false;
+    try {
+      await app().flushPendingEntry?.();
+      const result = await api("/api/import/bulk-tsv/commit", { token: preview.token, selections });
+      dialog.close();
+      app().showLibrary();
+      await app().refreshForms();
+      const entries = result.results.reduce((n, item) => n + item.summary.added + item.summary.updated, 0);
+      undoToast(`Imported ${plural(result.results.length, "form")}, ${plural(entries, "entry", "entries")}${result.cardsCreated ? `, ${plural(result.cardsCreated, "new card")}` : ""}.`, result.undoToken);
+    } catch (error) { failed = true; setError(error.message); }
+    finally { busy = false; if (failed && dialog.open) updateBulkLabel(); }
   }
 
   const patternIndex = (value) => PATTERNS.findIndex((item) => item.value === value);
@@ -127,6 +171,7 @@
 
   async function commit() {
     if (!preview || busy) return;
+    if (preview.bulk) return commitBulk();
     const match = preview.matches[0];
     const body = { token: preview.token, mode: match ? mode : "new", targetFormId: match?.id || null };
     if (!match) {
@@ -187,6 +232,7 @@
   $("tsvImportChangeFile").addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", () => { const file = fileInput.files?.[0]; fileInput.value = ""; loadFile(file); });
   commitBtn.addEventListener("click", commit);
+  $("tsvImportBulkList").addEventListener("change", updateBulkLabel);
   $("tsvImportModes").addEventListener("click", (event) => { const button = event.target.closest(".tsv-mode"); if (button) selectMode(button.dataset.mode); });
   $("tsvImportModes").addEventListener("keydown", (event) => {
     if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) return;

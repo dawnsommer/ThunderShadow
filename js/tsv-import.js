@@ -16,7 +16,9 @@
     formId: ["formid"],
     noteId: ["noteid"],
     ruleText: ["ruletext"],
-    examItem: ["examitem", "item"]
+    examItem: ["examitem", "item"],
+    examType: ["examtype"],
+    totalQuestions: ["totalquestions", "formlength"]
   };
   const MAX_ENTRY_NUMBER = 2147483647;
   const MAX_NOTE = 12000;
@@ -96,8 +98,45 @@
     }
 
     // Returns { ok, error?, form, entries, problems, skipped, rowCount, columns }.
-    function parse(text, { filename = "" } = {}) {
+    function parse(text, options = {}) {
+      return parseRows(readRows(text), options);
+    }
+
+    // A combined file holds several forms (grouped by Form + Date). Each group is parsed on its own,
+    // keeping the original line numbers. A single-form file returns one result.
+    function parseAll(text, options = {}) {
       const rows = readRows(text);
+      if (!rows.length) return { ok: false, error: "This file is empty." };
+      const header = rows[0].map(headerKey);
+      const at = (field) => header.findIndex((key) => COLUMN_ALIASES[field].includes(key));
+      const formAt = at("form"), dateAt = at("date");
+      const value = (cells, i) => (i >= 0 ? String(cells[i] ?? "").trim() : "");
+      const groups = new Map();
+      rows.slice(1).forEach((cells, index) => {
+        const key = `${value(cells, formAt)}\u0000${value(cells, dateAt)}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push({ cells, line: index + 2 });
+      });
+      const named = [...groups.keys()].filter((key) => key !== "\u0000");
+      if (named.length < 2) {
+        const single = parseRows(rows, options);
+        return single.ok ? { ok: true, multi: false, forms: [single], empty: [] } : single;
+      }
+      if (groups.has("\u0000")) return { ok: false, error: "Some rows in this combined file have no form name or date." };
+      const forms = [], empty = [];
+      for (const [key, group] of groups) {
+        const result = parseRows([rows[0], ...group.map((item) => item.cells)], {});
+        if (!result.ok) { empty.push({ name: key.split("\u0000")[0], error: result.error }); continue; }
+        const line = (n) => group[n - 2]?.line ?? n;
+        for (const list of [result.problems, result.skipped]) for (const item of list) item.row = line(item.row);
+        for (const entry of result.entries) entry.sourceRow = line(entry.sourceRow);
+        forms.push(result);
+      }
+      if (!forms.length) return { ok: false, error: "No row in this file has an error code, pattern, speed flag or note to import." };
+      return { ok: true, multi: true, forms, empty };
+    }
+
+    function parseRows(rows, { filename = "" } = {}) {
       if (!rows.length) return { ok: false, error: "This file is empty." };
       const header = rows[0].map(headerKey);
       const columns = {};
@@ -175,13 +214,20 @@
       return {
         ok: true,
         form: { name: (first.formName || fallbackName).slice(0, 80), date, formId: formIds.length === 1 ? formIds[0] : "" },
+        meta: readMeta(rows, columns),
         entries, problems, skipped,
         rowCount: rows.length - 1,
         columns: Object.keys(columns)
       };
     }
 
-    return { parse, parsePattern, parseSpeedFlags, parseErrorCode };
+    function readMeta(rows, columns) {
+      const first = (field) => (field in columns ? rows.slice(1).map((cells) => String(cells[columns[field]] ?? "").trim()).find(Boolean) || "" : "");
+      const total = Number(first("totalQuestions"));
+      return { examType: first("examType").slice(0, 80), totalQuestions: Number.isInteger(total) && total >= 1 && total <= 1000 ? total : null };
+    }
+
+    return { parse, parseAll, parsePattern, parseSpeedFlags, parseErrorCode };
   }
 
   const api = { readRows, decodeNote, createParser };

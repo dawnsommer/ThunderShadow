@@ -9,17 +9,17 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="ThunderShadow">
   <meta name="application-name" content="ThunderShadow">
-  <meta name="thundershadow-build" content="51">
+  <meta name="thundershadow-build" content="52">
   <meta name="description" content="ThunderShadow is a browser-based NBME and CMS error logging, rule review, and study-analysis app. Study data is stored locally in the browser by default, with optional private Google Drive app-data sync across devices.">
   <title>ThunderShadow</title>
-  <script src="js/theme-init.js?v=51"></script>
-  <script src="js/uuid.js?v=51"></script>
-  <link rel="icon" href="assets/icon.svg?v=51" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="assets/icon-180.png?v=51">
-  <link rel="manifest" href="manifest.json?v=51">
-  <link rel="preload" href="css/styles.css?v=51" as="style">
-  <link rel="stylesheet" href="css/redesign.css?v=51">
-  <link rel="stylesheet" href="css/storm.css?v=51">
+  <script src="js/theme-init.js?v=52"></script>
+  <script src="js/uuid.js?v=52"></script>
+  <link rel="icon" href="assets/icon.svg?v=52" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-180.png?v=52">
+  <link rel="manifest" href="manifest.json?v=52">
+  <link rel="preload" href="css/styles.css?v=52" as="style">
+  <link rel="stylesheet" href="css/redesign.css?v=52">
+  <link rel="stylesheet" href="css/storm.css?v=52">
 </head>
 <body>
   <div class="storm-scene" aria-hidden="true">
@@ -696,7 +696,7 @@
         <div id="tsvImportDrop" class="tsv-drop" role="button" tabindex="0" aria-describedby="tsvImportDropHint">
           <span class="tsv-drop__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6m0 0-2.5-2.5M12 17l2.5-2.5"/></svg></span>
           <strong>Drop a form log here</strong>
-          <span id="tsvImportDropHint">A ThunderShadow form TSV or a Step Simulator review log. One form per file.</span>
+          <span id="tsvImportDropHint">A ThunderShadow form TSV, a Step Simulator review log, or a combined file with several forms.</span>
           <span class="button button--ghost tsv-drop__choose">Choose file</span>
         </div>
         <p id="tsvImportError" class="tsv-import__error" role="alert" hidden></p>
@@ -705,6 +705,9 @@
             <span class="tsv-file__name" id="tsvImportFileName"></span>
             <button id="tsvImportChangeFile" class="tsv-link" type="button">Choose another file</button>
           </div>
+          <section id="tsvImportBulk" class="tsv-bulk" hidden aria-label="Forms in this file">
+            <ul id="tsvImportBulkList" class="tsv-bulk__list"></ul>
+          </section>
           <div id="tsvImportStats" class="tsv-stats"></div>
           <div id="tsvImportMix" class="tsv-mix" role="img"></div>
           <section id="tsvImportMatch" class="tsv-match" hidden aria-labelledby="tsvImportMatchTitle">
@@ -729,7 +732,7 @@
             <summary id="tsvImportProblemsSummary"></summary>
             <ul id="tsvImportProblemList"></ul>
           </details>
-          <div class="tsv-table-wrap">
+          <div id="tsvImportTable" class="tsv-table-wrap">
             <table class="tsv-table">
               <caption class="visually-hidden">Entries in this file</caption>
               <thead><tr><th scope="col">#</th><th scope="col">Item</th><th scope="col">Code</th><th scope="col">Pattern</th><th scope="col">Speed</th><th scope="col">Note</th></tr></thead>
@@ -866,17 +869,17 @@
 
   <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="js/config.js?v=51" defer></script>
-  <script src="js/reasoning.js?v=51" defer></script>
-  <script src="js/analytics.js?v=51" defer></script>
-  <script src="js/tsv-import.js?v=51" defer></script>
-  <script src="js/browser-api.js?v=51" defer></script>
-  <script src="js/sync.js?v=51" defer></script>
-  <script src="js/app.js?v=51" defer></script>
-  <script src="js/v3.js?v=51" defer></script>
-  <script src="js/cloud-sync.js?v=51" defer></script>
-  <script src="js/updates.js?v=51" defer></script>
-  <script src="js/shell-menu.js?v=51" defer></script>
-  <script src="js/import-ui.js?v=51" defer></script>
+  <script src="js/config.js?v=52" defer></script>
+  <script src="js/reasoning.js?v=52" defer></script>
+  <script src="js/analytics.js?v=52" defer></script>
+  <script src="js/tsv-import.js?v=52" defer></script>
+  <script src="js/browser-api.js?v=52" defer></script>
+  <script src="js/sync.js?v=52" defer></script>
+  <script src="js/app.js?v=52" defer></script>
+  <script src="js/v3.js?v=52" defer></script>
+  <script src="js/cloud-sync.js?v=52" defer></script>
+  <script src="js/updates.js?v=52" defer></script>
+  <script src="js/shell-menu.js?v=52" defer></script>
+  <script src="js/import-ui.js?v=52" defer></script>
 </body>
 </html>
